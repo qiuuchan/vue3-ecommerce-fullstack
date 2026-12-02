@@ -500,7 +500,7 @@ app.get('/api/cart', requireLogin, async (req, res) => {
   }
 });
 
-app.post('/api/cart', requireLogin, async (req, res) => {
+app.post(['/api/cart', '/api/cart/items'], requireLogin, async (req, res) => {
   try {
     const locale = getLocale(req);
     const { productId, count = 1 } = req.body || {};
@@ -521,7 +521,7 @@ app.post('/api/cart', requireLogin, async (req, res) => {
   }
 });
 
-app.put('/api/cart/:id', requireLogin, async (req, res) => {
+app.put(['/api/cart/:id', '/api/cart/items/:id'], requireLogin, async (req, res) => {
   try {
     const locale = getLocale(req);
     const { count, checked } = req.body || {};
@@ -538,7 +538,7 @@ app.put('/api/cart/:id', requireLogin, async (req, res) => {
   }
 });
 
-app.delete('/api/cart/:id', requireLogin, async (req, res) => {
+app.delete(['/api/cart/:id', '/api/cart/items/:id'], requireLogin, async (req, res) => {
   try {
     await query('DELETE FROM carts WHERE id = $1 AND username = $2', [req.params.id, req.user.username]);
     res.json({ message: 'ok' });
