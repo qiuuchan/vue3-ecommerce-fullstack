@@ -166,12 +166,19 @@ const MESSAGES = {
   'order.load_failed':           { zh: '加载订单失败',              en: 'Failed to load orders' },
   'order.load_detail_failed':    { zh: '加载订单详情失败',           en: 'Failed to load order detail' },
   'order.items_required':        { zh: '订单商品不能为空',           en: 'Order items cannot be empty' },
+  'order.address_required':      { zh: '请选择收货地址',             en: 'Shipping address is required' },
   'order.create_failed':         { zh: '创建订单失败',              en: 'Failed to create order' },
   'order.not_found':             { zh: '订单不存在',               en: 'Order not found' },
   'order.cancel_only_pending':   { zh: '只能取消待付款订单',         en: 'Only pending payment orders can be cancelled' },
   'order.cancelled':             { zh: '订单已取消',               en: 'Order cancelled' },
   'order.cancel_failed':         { zh: '取消订单失败',              en: 'Failed to cancel order' },
   'order.update_failed':         { zh: '更新订单失败',              en: 'Failed to update order' },
+  'address.load_failed':         { zh: '加载地址失败',              en: 'Failed to load addresses' },
+  'address.fields_required':     { zh: '收件人、手机号和详细地址不能为空', en: 'Recipient, phone and address are required' },
+  'address.not_found':           { zh: '地址不存在',               en: 'Address not found' },
+  'address.create_failed':       { zh: '新增地址失败',              en: 'Failed to create address' },
+  'address.update_failed':       { zh: '更新地址失败',              en: 'Failed to update address' },
+  'address.delete_failed':       { zh: '删除地址失败',              en: 'Failed to delete address' },
   'dashboard.load_failed':       { zh: '加载仪表盘失败',            en: 'Failed to load dashboard' },
   'inventory.stock_required':    { zh: '库存数量不能为空',           en: 'Stock quantity is required' },
   'inventory.load_failed':       { zh: '加载库存失败',              en: 'Failed to load inventory' },
@@ -500,7 +507,7 @@ app.get('/api/cart', requireLogin, async (req, res) => {
   }
 });
 
-app.post('/api/cart', requireLogin, async (req, res) => {
+app.post(['/api/cart', '/api/cart/items'], requireLogin, async (req, res) => {
   try {
     const locale = getLocale(req);
     const { productId, count = 1 } = req.body || {};
@@ -521,7 +528,7 @@ app.post('/api/cart', requireLogin, async (req, res) => {
   }
 });
 
-app.put('/api/cart/:id', requireLogin, async (req, res) => {
+app.put(['/api/cart/:id', '/api/cart/items/:id'], requireLogin, async (req, res) => {
   try {
     const locale = getLocale(req);
     const { count, checked } = req.body || {};
@@ -538,7 +545,7 @@ app.put('/api/cart/:id', requireLogin, async (req, res) => {
   }
 });
 
-app.delete('/api/cart/:id', requireLogin, async (req, res) => {
+app.delete(['/api/cart/:id', '/api/cart/items/:id'], requireLogin, async (req, res) => {
   try {
     await query('DELETE FROM carts WHERE id = $1 AND username = $2', [req.params.id, req.user.username]);
     res.json({ message: 'ok' });
@@ -666,28 +673,58 @@ app.get('/api/user/orders/:id', requireLogin, async (req, res) => {
     const { rows: items } = await query('SELECT * FROM order_items WHERE order_id = $1', [o.id]);
     res.json({ id: o.id, orderNo: o.order_no, totalAmount: parseFloat(o.total_amount),
       status: o.status, createdAt: o.created_at, payTime: o.pay_time, phone: o.phone,
-      address: { recipient: o.username, phone: o.phone, address: o.address },
+      address: {
+        recipient: o.recipient || o.username,
+        phone: o.phone || '',
+        province: o.province || '',
+        city: o.city || '',
+        district: o.district || '',
+        detail: o.detail || o.address || '',
+      },
       items: items.map(i => ({ productId: i.product_id, name: i.name, price: parseFloat(i.price), count: i.count })),
     });
   } catch (err) { res.status(500).json({ message: t('order.load_detail_failed', getLocale(req)) }); }
 });
 
-app.post('/api/user/orders', requireLogin, async (req, res) => {
+app.post(['/api/user/orders', '/api/orders'], requireLogin, async (req, res) => {
   try {
     const locale = getLocale(req);
-    const { items, address, totalAmount } = req.body || {};
+    const { items, addressId, remark } = req.body || {};
     if (!items || items.length === 0) return res.status(400).json({ message: t('order.items_required', locale) });
+    const { rows: addressRows } = await query(
+      'SELECT * FROM addresses WHERE id = $1 AND username = $2',
+      [addressId, req.user.username]
+    );
+    if (addressRows.length === 0) return res.status(400).json({ message: t('order.address_required', locale) });
+    const addr = addressRows[0];
+    const fullAddress = [addr.province, addr.city, addr.district, addr.detail].filter(Boolean).join(' ');
+
+    let totalAmount = 0;
+    const lines = [];
+    for (const item of items) {
+      const { rows: prods } = await query('SELECT * FROM products WHERE id = $1', [item.productId]);
+      if (prods.length === 0) return res.status(400).json({ message: t('product.not_found', locale) });
+      const product = prods[0];
+      const count = Number(item.count) || 1;
+      totalAmount += parseFloat(product.price) * count;
+      lines.push({ productId: product.id, name: product.name, price: parseFloat(product.price), count });
+    }
+
     const orderNo = 'SO' + new Date().toISOString().slice(0, 10).replace(/-/g, '') + String(Date.now()).slice(-4);
     const { rows } = await query(
-      `INSERT INTO orders (order_no, username, total_amount, status, address, phone) VALUES ($1,$2,$3,'pending_payment',$4,$5) RETURNING *`,
-      [orderNo, req.user.username, totalAmount, address || '', '']
+      `INSERT INTO orders (order_no, username, total_amount, status, address, phone, recipient, province, city, district, detail)
+       VALUES ($1,$2,$3,'pending_payment',$4,$5,$6,$7,$8,$9,$10) RETURNING *`,
+      [orderNo, req.user.username, totalAmount, fullAddress, addr.phone, addr.recipient,
+        addr.province, addr.city, addr.district, addr.detail]
     );
-    for (const item of items) {
+    for (const item of lines) {
       await query('INSERT INTO order_items (order_id, product_id, name, price, count) VALUES ($1,$2,$3,$4,$5)',
         [rows[0].id, item.productId, item.name, item.price, item.count]);
       await query('UPDATE products SET sales = sales + $1, stock = GREATEST(stock - $1, 0) WHERE id = $2', [item.count, item.productId]);
+      await query('DELETE FROM carts WHERE username = $1 AND product_id = $2', [req.user.username, item.productId]);
     }
-    res.json({ id: rows[0].id, orderNo: rows[0].order_no, status: rows[0].status, totalAmount: parseFloat(rows[0].total_amount) });
+    res.json({ orderId: rows[0].id, orderNo: rows[0].order_no, status: rows[0].status,
+      totalAmount: parseFloat(rows[0].total_amount), remark: remark || '' });
   } catch (err) { res.status(500).json({ message: t('order.create_failed', getLocale(req)) }); }
 });
 
@@ -709,8 +746,84 @@ app.put('/api/user/orders/:id/cancel', requireLogin, async (req, res) => {
 // ============================================================
 // 地址
 // ============================================================
-app.get('/api/user/addresses', requireLogin, (req, res) => {
-  res.json([{ id: 1, name: '张小明', phone: '13800000001', province: '北京市', city: '朝阳区', district: '', detail: '望京街道 88 号', isDefault: true }]);
+const addressToDto = (a) => ({
+  id: a.id,
+  recipient: a.recipient,
+  phone: a.phone,
+  province: a.province || '',
+  city: a.city || '',
+  district: a.district || '',
+  detail: a.detail,
+  isDefault: a.is_default,
+});
+
+app.get('/api/user/addresses', requireLogin, async (req, res) => {
+  try {
+    const { rows } = await query(
+      'SELECT * FROM addresses WHERE username = $1 ORDER BY is_default DESC, id',
+      [req.user.username]
+    );
+    res.json(rows.map(addressToDto));
+  } catch (err) { res.status(500).json({ message: t('address.load_failed', getLocale(req)) }); }
+});
+
+app.post('/api/user/addresses', requireLogin, async (req, res) => {
+  try {
+    const locale = getLocale(req);
+    const { recipient, phone, province, city, district, detail, isDefault } = req.body || {};
+    if (!recipient || !phone || !detail) return res.status(400).json({ message: t('address.fields_required', locale) });
+    if (isDefault) {
+      await query('UPDATE addresses SET is_default = false WHERE username = $1', [req.user.username]);
+    }
+    const { rows } = await query(
+      `INSERT INTO addresses (username, recipient, phone, province, city, district, detail, is_default)
+       VALUES ($1,$2,$3,$4,$5,$6,$7,$8) RETURNING *`,
+      [req.user.username, recipient, phone, province || '', city || '', district || '', detail, Boolean(isDefault)]
+    );
+    res.status(201).json(addressToDto(rows[0]));
+  } catch (err) { res.status(500).json({ message: t('address.create_failed', getLocale(req)) }); }
+});
+
+app.put('/api/user/addresses/:id', requireLogin, async (req, res) => {
+  try {
+    const locale = getLocale(req);
+    const { recipient, phone, province, city, district, detail, isDefault } = req.body || {};
+    const { rows: existing } = await query(
+      'SELECT * FROM addresses WHERE id = $1 AND username = $2', [req.params.id, req.user.username]
+    );
+    if (existing.length === 0) return res.status(404).json({ message: t('address.not_found', locale) });
+    if (isDefault) {
+      await query('UPDATE addresses SET is_default = false WHERE username = $1', [req.user.username]);
+    }
+    await query(
+      `UPDATE addresses SET recipient=COALESCE($1,recipient), phone=COALESCE($2,phone),
+       province=COALESCE($3,province), city=COALESCE($4,city), district=COALESCE($5,district),
+       detail=COALESCE($6,detail), is_default=COALESCE($7,is_default) WHERE id=$8 AND username=$9`,
+      [recipient, phone, province, city, district, detail, isDefault, req.params.id, req.user.username]
+    );
+    const { rows } = await query('SELECT * FROM addresses WHERE id = $1', [req.params.id]);
+    res.json(addressToDto(rows[0]));
+  } catch (err) { res.status(500).json({ message: t('address.update_failed', getLocale(req)) }); }
+});
+
+app.put('/api/user/addresses/:id/default', requireLogin, async (req, res) => {
+  try {
+    const locale = getLocale(req);
+    const { rows } = await query(
+      'SELECT * FROM addresses WHERE id = $1 AND username = $2', [req.params.id, req.user.username]
+    );
+    if (rows.length === 0) return res.status(404).json({ message: t('address.not_found', locale) });
+    await query('UPDATE addresses SET is_default = false WHERE username = $1', [req.user.username]);
+    await query('UPDATE addresses SET is_default = true WHERE id = $1', [req.params.id]);
+    res.json({ message: 'ok' });
+  } catch (err) { res.status(500).json({ message: t('address.update_failed', getLocale(req)) }); }
+});
+
+app.delete('/api/user/addresses/:id', requireLogin, async (req, res) => {
+  try {
+    await query('DELETE FROM addresses WHERE id = $1 AND username = $2', [req.params.id, req.user.username]);
+    res.json({ message: 'ok' });
+  } catch (err) { res.status(500).json({ message: t('address.delete_failed', getLocale(req)) }); }
 });
 
 // ============================================================

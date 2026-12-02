@@ -134,6 +134,22 @@ CREATE TABLE IF NOT EXISTS carts (
 );
 
 -- ============================================================
+-- 收货地址
+-- ============================================================
+CREATE TABLE IF NOT EXISTS addresses (
+  id         SERIAL PRIMARY KEY,
+  username   VARCHAR(50) NOT NULL,
+  recipient  VARCHAR(100) NOT NULL,
+  phone      VARCHAR(20) NOT NULL,
+  province   VARCHAR(100) DEFAULT '',
+  city       VARCHAR(100) DEFAULT '',
+  district   VARCHAR(100) DEFAULT '',
+  detail     TEXT NOT NULL,
+  is_default BOOLEAN DEFAULT false,
+  created_at TIMESTAMP DEFAULT NOW()
+);
+
+-- ============================================================
 -- 订单表
 -- ============================================================
 CREATE TABLE IF NOT EXISTS orders (
@@ -144,6 +160,11 @@ CREATE TABLE IF NOT EXISTS orders (
   status       VARCHAR(30) DEFAULT 'pending_payment',
   address      TEXT,
   phone        VARCHAR(20),
+  recipient    VARCHAR(100),
+  province     VARCHAR(100),
+  city         VARCHAR(100),
+  district     VARCHAR(100),
+  detail       TEXT,
   pay_time     TIMESTAMP,
   created_at   TIMESTAMP DEFAULT NOW()
 );
@@ -227,6 +248,11 @@ ALTER TABLE users ADD COLUMN IF NOT EXISTS city VARCHAR(100);
 ALTER TABLE users ALTER COLUMN password TYPE VARCHAR(255);
 ALTER TABLE users DROP CONSTRAINT IF EXISTS users_username_key;
 ALTER TABLE roles ADD COLUMN IF NOT EXISTS description VARCHAR(200);
+ALTER TABLE orders ADD COLUMN IF NOT EXISTS recipient VARCHAR(100);
+ALTER TABLE orders ADD COLUMN IF NOT EXISTS province VARCHAR(100);
+ALTER TABLE orders ADD COLUMN IF NOT EXISTS city VARCHAR(100);
+ALTER TABLE orders ADD COLUMN IF NOT EXISTS district VARCHAR(100);
+ALTER TABLE orders ADD COLUMN IF NOT EXISTS detail TEXT;
 `;
 
 // ============================================================
@@ -241,6 +267,7 @@ DELETE FROM order_items;
 DELETE FROM reviews;
 DELETE FROM favorites;
 DELETE FROM carts;
+DELETE FROM addresses;
 DELETE FROM orders;
 DELETE FROM messages;
 DELETE FROM products;
@@ -255,6 +282,7 @@ ALTER SEQUENCE categories_id_seq RESTART WITH 1;
 ALTER SEQUENCE shops_id_seq RESTART WITH 1;
 ALTER SEQUENCE products_id_seq RESTART WITH 1;
 ALTER SEQUENCE carts_id_seq RESTART WITH 1;
+ALTER SEQUENCE addresses_id_seq RESTART WITH 1;
 ALTER SEQUENCE orders_id_seq RESTART WITH 1;
 ALTER SEQUENCE order_items_id_seq RESTART WITH 1;
 ALTER SEQUENCE reviews_id_seq RESTART WITH 1;
@@ -268,6 +296,12 @@ INSERT INTO users (username, password, display_name, user_type, avatar, level, p
 ('operator', '__HASHED_PW__', '商品运营专员', 'admin',    'https://api.dicebear.com/9.x/shapes/svg?seed=operator', '运营专员',   '13800000002', 'operator@demo.com', '上海', '["operator"]',      '["product:view","product:create","product:update","category:view","inventory:view","inventory:warning","order:view","message:view","profile:view","shop:view"]'::jsonb, '2026-04-03 10:00:00'),
 ('user01',   '__HASHED_PW__', '张小明',       'customer', 'https://api.dicebear.com/9.x/shapes/svg?seed=user01',   '普通用户',   '13800000003', 'user01@demo.com',   '杭州', '[]', '[]'::jsonb, '2026-04-03 09:00:00'),
 ('user02',   '__HASHED_PW__', '李晓倩',       'customer', 'https://api.dicebear.com/9.x/shapes/svg?seed=user02',   '普通用户',   '13800000004', 'user02@demo.com',   '深圳', '[]', '[]'::jsonb, '2026-04-03 08:00:00');
+
+-- 收货地址
+INSERT INTO addresses (username, recipient, phone, province, city, district, detail, is_default) VALUES
+('user01', '张小明', '13800000003', '北京市', '朝阳区', '', '望京街道 88 号', true),
+('user01', '张小明', '13800000003', '浙江省', '杭州市', '滨江区', '网商路 9 号', false),
+('user02', '李晓倩', '13800000004', '广东省', '深圳市', '南山区', '科技园南路 1 号', true);
 
 -- 角色
 INSERT INTO roles (code, name, description, permission_codes) VALUES
