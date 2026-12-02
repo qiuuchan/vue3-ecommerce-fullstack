@@ -90,6 +90,59 @@ function localizeProduct(product, locale) {
   return { ...product, name: product.name_en || product.name, description: product.description_en || product.description, categoryName: product.categoryNameEn || product.category_name, shopName: product.shopNameEn || product.shop_name_en || product.shopName, shopCreditLevel: product.shopCreditLevel || product.shop_credit_level };
 }
 
+function toProductDto(p, locale = 'zh', extra = {}) {
+  const product = localizeProduct({
+    ...p,
+    nameEn: p.name_en || p.nameEn,
+    shopId: p.shop_id ?? p.shopId,
+    categoryId: p.category_id ?? p.categoryId,
+    shopName: p.shop_name ?? p.shopName,
+    shopNameEn: p.shop_name_en ?? p.shopNameEn,
+    shopCreditLevel: p.shop_credit_level ?? p.shopCreditLevel,
+    categoryName: p.category_name ?? p.categoryName,
+    categoryNameEn: p.category_name_en ?? p.categoryNameEn,
+    price: parseFloat(p.price),
+    originalPrice: p.original_price != null ? parseFloat(p.original_price) : undefined,
+    safeStock: p.safe_stock ?? p.safeStock,
+    goodReviewCount: p.good_review_count ?? p.goodReviewCount,
+    favoriteCount: p.favorite_count ?? p.favoriteCount,
+    ratingCount: p.rating_count ?? p.ratingCount,
+    avgRating: p.avg_rating != null ? parseFloat(p.avg_rating) : 0,
+    ratingHighCount: p.rating_high_count ?? p.ratingHighCount,
+    ratingLowCount: p.rating_low_count ?? p.ratingLowCount,
+    isPremiumProduct: p.is_premium ?? p.isPremiumProduct,
+    descriptionEn: p.description_en ?? p.descriptionEn,
+    createdAt: p.created_at ?? p.createdAt,
+    updatedAt: p.updated_at ?? p.updatedAt,
+    ...extra,
+  }, locale);
+  return product;
+}
+
+function toShopDto(s, locale = 'zh', extra = {}) {
+  const shop = localizeShop({
+    ...s,
+    nameEn: s.name_en ?? s.nameEn,
+    taglineEn: s.tagline_en ?? s.taglineEn,
+    descriptionEn: s.description_en ?? s.descriptionEn,
+    followerCount: s.follower_count ?? s.followerCount,
+    goodReviewCount: s.good_review_count ?? s.goodReviewCount,
+    creditLevel: s.credit_level ?? s.creditLevel,
+    shopCreditLevel: s.credit_level ?? s.shopCreditLevel,
+    ...extra,
+  }, locale);
+  return shop;
+}
+
+function toCategoryDto(c, locale = 'zh', extra = {}) {
+  return localizeCategory({
+    ...c,
+    nameEn: c.name_en ?? c.nameEn,
+    parentId: c.parent_id ?? c.parentId ?? null,
+    ...extra,
+  }, locale);
+}
+
 function localizeShop(shop, locale) {
   if (locale !== 'en' || !shop) return shop;
   return { ...shop, name: shop.name_en || shop.name, tagline: shop.tagline_en || shop.tagline, description: shop.description_en || shop.description };
@@ -335,15 +388,7 @@ app.get('/api/products', async (req, res) => {
        ORDER BY p.id`
     );
     const locale = getLocale(req);
-    const products = rawProducts.map(p => localizeProduct({
-      ...p, shopName: p.shop_name, shopCreditLevel: p.shop_credit_level,
-      categoryName: p.category_name,
-      price: parseFloat(p.price), originalPrice: p.original_price ? parseFloat(p.original_price) : undefined,
-      goodReviewCount: p.good_review_count, favoriteCount: p.favorite_count,
-      ratingCount: p.rating_count, avgRating: p.avg_rating ? parseFloat(p.avg_rating) : 0,
-      ratingHighCount: p.rating_high_count, ratingLowCount: p.rating_low_count,
-      isPremiumProduct: p.is_premium, safeStock: p.safe_stock,
-    }, locale));
+    const products = rawProducts.map(p => toProductDto(p, locale));
     const token = getBearerToken(req);
     if (token) {
       try {
@@ -371,14 +416,7 @@ app.get('/api/products/:id', async (req, res) => {
     );
     if (rows.length === 0) return res.status(404).json({ message: t('product.not_found', locale) });
     const p = rows[0];
-    let product = localizeProduct({ ...p, shopName: p.shop_name, shopCreditLevel: p.shop_credit_level,
-      categoryName: p.category_name, price: parseFloat(p.price),
-      originalPrice: p.original_price ? parseFloat(p.original_price) : undefined,
-      goodReviewCount: p.good_review_count, favoriteCount: p.favorite_count,
-      ratingCount: p.rating_count, avgRating: p.avg_rating ? parseFloat(p.avg_rating) : 0,
-      ratingHighCount: p.rating_high_count, ratingLowCount: p.rating_low_count,
-      isPremiumProduct: p.is_premium, safeStock: p.safe_stock,
-    }, locale);
+    const product = toProductDto(p, locale);
     // SKU 规格
     const { rows: specs } = await query('SELECT * FROM sku_specs WHERE product_id = $1 ORDER BY sort', [p.id]);
     if (specs.length > 0) {
@@ -558,7 +596,7 @@ app.delete('/api/cart', requireLogin, async (req, res) => {
 app.get('/api/shops', async (req, res) => {
   try {
     const { rows } = await query('SELECT * FROM shops WHERE status = $1 ORDER BY id', ['active']);
-    res.json(rows.map(s => localizeShop(s, getLocale(req))));
+    res.json(rows.map(s => toShopDto(s, getLocale(req))));
   } catch (err) { res.status(500).json({ message: t('shop.load_failed', getLocale(req)) }); }
 });
 
@@ -567,14 +605,29 @@ app.get('/api/shops/:id', async (req, res) => {
     const { rows } = await query('SELECT * FROM shops WHERE id = $1', [req.params.id]);
     if (rows.length === 0) return res.status(404).json({ message: t('shop.not_found', getLocale(req)) });
     const locale = getLocale(req);
-    const shop = localizeShop(rows[0], locale);
+    const shop = toShopDto(rows[0], locale);
     const { rows: prods } = await query(
       `SELECT p.*, c.name AS category_name, c.name_en AS category_name_en
        FROM products p LEFT JOIN categories c ON p.category_id = c.id
        WHERE p.shop_id = $1 AND p.status = 'on_sale' ORDER BY p.id`, [shop.id]
     );
-    shop.products = prods.map(p => localizeProduct({ ...p, price: parseFloat(p.price), shopName: shop.name, shopCreditLevel: shop.credit_level }, locale));
+    shop.products = prods.map(p => toProductDto(p, locale, { shopName: shop.name, shopCreditLevel: shop.credit_level }));
     res.json(shop);
+  } catch (err) { res.status(500).json({ message: t('shop.load_failed', getLocale(req)) }); }
+});
+
+app.get('/api/shops/:id/products', async (req, res) => {
+  try {
+    const locale = getLocale(req);
+    const { rows: shops } = await query('SELECT * FROM shops WHERE id = $1', [req.params.id]);
+    if (shops.length === 0) return res.status(404).json({ message: t('shop.not_found', locale) });
+    const shop = toShopDto(shops[0], locale);
+    const { rows } = await query(
+      `SELECT p.*, c.name AS category_name, c.name_en AS category_name_en
+       FROM products p LEFT JOIN categories c ON p.category_id = c.id
+       WHERE p.shop_id = $1 AND p.status = 'on_sale' ORDER BY p.id`, [shop.id]
+    );
+    res.json(rows.map(p => toProductDto(p, locale, { shopName: shop.name, shopCreditLevel: shop.credit_level })));
   } catch (err) { res.status(500).json({ message: t('shop.load_failed', getLocale(req)) }); }
 });
 
@@ -584,7 +637,7 @@ app.get('/api/shops/:id', async (req, res) => {
 app.get('/api/categories', async (req, res) => {
   try {
     const { rows } = await query('SELECT * FROM categories WHERE enabled = true ORDER BY sort');
-    res.json(rows.map(c => localizeCategory(c, getLocale(req))));
+    res.json(rows.map(c => toCategoryDto(c, getLocale(req))));
   } catch (err) { res.status(500).json({ message: t('category.load_failed', getLocale(req)) }); }
 });
 
@@ -800,10 +853,7 @@ app.get('/api/admin/products', requireAdmin, async (req, res) => {
       `SELECT p.*, s.name AS shop_name, s.name_en AS shop_name_en, c.name AS category_name, c.name_en AS category_name_en
        FROM products p LEFT JOIN shops s ON p.shop_id = s.id LEFT JOIN categories c ON p.category_id = c.id ORDER BY p.id`
     );
-    res.json(rows.map(p => localizeProduct({
-      ...p, price: parseFloat(p.price), shopName: p.shop_name, categoryName: p.category_name,
-      categoryNameEn: p.category_name_en
-    }, locale)));
+    res.json(rows.map(p => toProductDto(p, locale)));
   } catch (err) { res.status(500).json({ message: t('product.load_list_failed', getLocale(req)) }); }
 });
 
@@ -815,36 +865,41 @@ app.get('/api/admin/products/:id', requireAdmin, async (req, res) => {
        FROM products p LEFT JOIN shops s ON p.shop_id = s.id LEFT JOIN categories c ON p.category_id = c.id WHERE p.id = $1`, [req.params.id]
     );
     if (rows.length === 0) return res.status(404).json({ message: t('product.not_found', locale) });
-    const p = rows[0];
-    res.json(localizeProduct({
-      ...p, price: parseFloat(p.price), shopName: p.shop_name, categoryName: p.category_name,
-      categoryNameEn: p.category_name_en
-    }, locale));
+    res.json(toProductDto(rows[0], locale));
   } catch (err) { res.status(500).json({ message: t('product.load_detail_failed', getLocale(req)) }); }
 });
 
 app.post('/api/admin/products', requireAdmin, async (req, res) => {
   try {
     const locale = getLocale(req);
-    const { name, price, originalPrice, stock, categoryId, shopId, cover, description, status } = req.body || {};
+    const { name, nameEn, price, originalPrice, stock, categoryId, shopId, cover, description, descriptionEn, status, sku } = req.body || {};
     if (!name || price == null) return res.status(400).json({ message: t('product.name_price_required', locale) });
     const { rows } = await query(
-      `INSERT INTO products (name, price, original_price, stock, category_id, shop_id, cover, description, status, sku)
-       VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$9,$10) RETURNING *`,
-      [name, price, originalPrice || price, stock || 0, categoryId || 1, shopId || 1, cover || '', description || '', status || 'on_sale', 'SKU-' + Date.now()]
+      `INSERT INTO products (name, name_en, price, original_price, stock, category_id, shop_id, cover, description, description_en, status, sku)
+       VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11,$12) RETURNING *`,
+      [name, nameEn || name, price, originalPrice || price, stock || 0, categoryId || 1, shopId || 1,
+        cover || '', description || '', descriptionEn || '', status || 'on_sale', sku || 'SKU-' + Date.now()]
     );
-    res.status(201).json({ ...rows[0], price: parseFloat(rows[0].price) });
+    res.status(201).json(toProductDto(rows[0], locale));
   } catch (err) { console.error('[Admin] Product create:', err); res.status(500).json({ message: t('product.create_failed', getLocale(req)) }); }
 });
 
 app.put('/api/admin/products/:id', requireAdmin, async (req, res) => {
   try {
-    const { name, price, stock, status, description } = req.body || {};
-    await query(`UPDATE products SET name=COALESCE($1,name), price=COALESCE($2,price), stock=COALESCE($3,stock), status=COALESCE($4,status), description=COALESCE($5,description), updated_at=NOW() WHERE id=$6`,
-      [name, price, stock, status, description, req.params.id]);
+    const locale = getLocale(req);
+    const { name, nameEn, sku, price, originalPrice, stock, categoryId, shopId, status, cover, description, descriptionEn, sales } = req.body || {};
+    await query(
+      `UPDATE products SET name=COALESCE($1,name), name_en=COALESCE($2,name_en), sku=COALESCE($3,sku),
+       price=COALESCE($4,price), original_price=COALESCE($5,original_price), stock=COALESCE($6,stock),
+       category_id=COALESCE($7,category_id), shop_id=COALESCE($8,shop_id), status=COALESCE($9,status),
+       cover=COALESCE($10,cover), description=COALESCE($11,description), description_en=COALESCE($12,description_en),
+       sales=COALESCE($13,sales), updated_at=NOW() WHERE id=$14`,
+      [name, nameEn, sku, price, originalPrice, stock, categoryId, shopId, status,
+        cover, description, descriptionEn, sales, req.params.id]
+    );
     const { rows } = await query('SELECT * FROM products WHERE id = $1', [req.params.id]);
     if (rows.length === 0) return res.status(404).json({ message: t('product.not_found', getLocale(req)) });
-    res.json({ ...rows[0], price: parseFloat(rows[0].price) });
+    res.json(toProductDto(rows[0], locale));
   } catch (err) { res.status(500).json({ message: t('product.update_failed', getLocale(req)) }); }
 });
 
@@ -859,8 +914,12 @@ app.delete('/api/admin/products/:id', requireAdmin, async (req, res) => {
 app.get('/api/admin/categories', requireAdmin, async (req, res) => {
   try {
     const locale = getLocale(req);
-    const { rows } = await query('SELECT * FROM categories ORDER BY sort');
-    res.json(rows.map(c => localizeCategory(c, locale)));
+    const { rows } = await query(
+      `SELECT c.*, COUNT(p.id)::int AS product_count
+       FROM categories c LEFT JOIN products p ON p.category_id = c.id
+       GROUP BY c.id ORDER BY c.sort`
+    );
+    res.json(rows.map(c => toCategoryDto(c, locale, { productCount: c.product_count })));
   } catch (err) { res.status(500).json({ message: t('category.load_failed', getLocale(req)) }); }
 });
 
@@ -870,7 +929,7 @@ app.post('/api/admin/categories', requireAdmin, async (req, res) => {
     const { name, nameEn, sort } = req.body || {};
     if (!name) return res.status(400).json({ message: t('category.name_required', locale) });
     const { rows } = await query('INSERT INTO categories (name, name_en, sort) VALUES ($1,$2,$3) RETURNING *', [name, nameEn || name, sort || 0]);
-    res.status(201).json(rows[0]);
+    res.status(201).json(toCategoryDto(rows[0], locale, { productCount: 0 }));
   } catch (err) { res.status(500).json({ message: t('category.create_failed', getLocale(req)) }); }
 });
 
@@ -881,7 +940,7 @@ app.put('/api/admin/categories/:id', requireAdmin, async (req, res) => {
       [name, nameEn, sort, enabled, req.params.id]);
     const { rows } = await query('SELECT * FROM categories WHERE id = $1', [req.params.id]);
     if (rows.length === 0) return res.status(404).json({ message: t('category.not_found', getLocale(req)) });
-    res.json(rows[0]);
+    res.json(toCategoryDto(rows[0], getLocale(req)));
   } catch (err) { res.status(500).json({ message: t('category.update_failed', getLocale(req)) }); }
 });
 
@@ -896,32 +955,45 @@ app.delete('/api/admin/categories/:id', requireAdmin, async (req, res) => {
 app.get('/api/admin/shops', requireAdmin, async (req, res) => {
   try {
     const locale = getLocale(req);
-    const { rows } = await query('SELECT * FROM shops ORDER BY id');
-    res.json(rows.map(s => localizeShop(s, locale)));
+    const { rows } = await query(
+      `SELECT s.*, COUNT(p.id)::int AS product_count
+       FROM shops s LEFT JOIN products p ON p.shop_id = s.id
+       GROUP BY s.id ORDER BY s.id`
+    );
+    res.json(rows.map(s => toShopDto(s, locale, { productCount: s.product_count })));
   } catch (err) { res.status(500).json({ message: t('shop.load_failed', getLocale(req)) }); }
 });
 
 app.post('/api/admin/shops', requireAdmin, async (req, res) => {
   try {
     const locale = getLocale(req);
-    const { name, nameEn, description, tagline, logo } = req.body || {};
+    const { name, nameEn, description, descriptionEn, tagline, taglineEn, logo, banner, followerCount, goodReviewCount, status } = req.body || {};
     if (!name) return res.status(400).json({ message: t('shop.name_required', locale) });
     const { rows } = await query(
-      'INSERT INTO shops (name, name_en, description, tagline, logo) VALUES ($1,$2,$3,$4,$5) RETURNING *',
-      [name, nameEn || name, description || '', tagline || '', logo || '']
+      `INSERT INTO shops (name, name_en, description, description_en, tagline, tagline_en, logo, banner, follower_count, good_review_count, status)
+       VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11) RETURNING *`,
+      [name, nameEn || name, description || '', descriptionEn || '', tagline || '', taglineEn || '',
+        logo || '', banner || '', followerCount || 0, goodReviewCount || 0, status || 'active']
     );
-    res.status(201).json(rows[0]);
+    res.status(201).json(toShopDto(rows[0], locale, { productCount: 0 }));
   } catch (err) { res.status(500).json({ message: t('shop.create_failed', getLocale(req)) }); }
 });
 
 app.put('/api/admin/shops/:id', requireAdmin, async (req, res) => {
   try {
-    const { name, nameEn, description, tagline, logo, status } = req.body || {};
-    await query('UPDATE shops SET name=COALESCE($1,name), name_en=COALESCE($2,name_en), description=COALESCE($3,description), tagline=COALESCE($4,tagline), logo=COALESCE($5,logo), status=COALESCE($6,status) WHERE id=$7',
-      [name, nameEn, description, tagline, logo, status, req.params.id]);
+    const locale = getLocale(req);
+    const { name, nameEn, description, descriptionEn, tagline, taglineEn, logo, banner, followerCount, goodReviewCount, status } = req.body || {};
+    await query(
+      `UPDATE shops SET name=COALESCE($1,name), name_en=COALESCE($2,name_en), description=COALESCE($3,description),
+       description_en=COALESCE($4,description_en), tagline=COALESCE($5,tagline), tagline_en=COALESCE($6,tagline_en),
+       logo=COALESCE($7,logo), banner=COALESCE($8,banner), follower_count=COALESCE($9,follower_count),
+       good_review_count=COALESCE($10,good_review_count), status=COALESCE($11,status) WHERE id=$12`,
+      [name, nameEn, description, descriptionEn, tagline, taglineEn, logo, banner,
+        followerCount, goodReviewCount, status, req.params.id]
+    );
     const { rows } = await query('SELECT * FROM shops WHERE id = $1', [req.params.id]);
     if (rows.length === 0) return res.status(404).json({ message: t('shop.not_found', getLocale(req)) });
-    res.json(rows[0]);
+    res.json(toShopDto(rows[0], locale));
   } catch (err) { res.status(500).json({ message: t('shop.update_failed', getLocale(req)) }); }
 });
 
@@ -933,13 +1005,32 @@ app.delete('/api/admin/shops/:id', requireAdmin, async (req, res) => {
 });
 
 // --- 订单管理 ---
+const orderToDto = (o, items) => ({
+  id: o.id,
+  orderNo: o.order_no,
+  userName: o.recipient || o.username,
+  username: o.username,
+  totalAmount: parseFloat(o.total_amount),
+  status: o.status,
+  createdAt: o.created_at,
+  payTime: o.pay_time,
+  address: o.address,
+  phone: o.phone,
+  items: items.map(i => ({
+    productId: i.product_id,
+    name: i.name,
+    price: parseFloat(i.price),
+    count: i.count,
+  })),
+});
+
 app.get('/api/admin/orders', requireAdmin, async (req, res) => {
   try {
     const { rows } = await query('SELECT * FROM orders ORDER BY created_at DESC');
     const orders = [];
     for (const o of rows) {
       const { rows: items } = await query('SELECT * FROM order_items WHERE order_id = $1', [o.id]);
-      orders.push({ ...o, totalAmount: parseFloat(o.total_amount), orderNo: o.order_no, items: items.map(i => ({ ...i, price: parseFloat(i.price) })) });
+      orders.push(orderToDto(o, items));
     }
     res.json(orders);
   } catch (err) { res.status(500).json({ message: t('order.load_failed', getLocale(req)) }); }
@@ -951,7 +1042,7 @@ app.get('/api/admin/orders/:id', requireAdmin, async (req, res) => {
     if (rows.length === 0) return res.status(404).json({ message: t('order.not_found', getLocale(req)) });
     const o = rows[0];
     const { rows: items } = await query('SELECT * FROM order_items WHERE order_id = $1', [o.id]);
-    res.json({ ...o, totalAmount: parseFloat(o.total_amount), orderNo: o.order_no, items: items.map(i => ({ ...i, price: parseFloat(i.price) })) });
+    res.json(orderToDto(o, items));
   } catch (err) { res.status(500).json({ message: t('order.load_detail_failed', getLocale(req)) }); }
 });
 
@@ -960,7 +1051,8 @@ app.put('/api/admin/orders/:id', requireAdmin, async (req, res) => {
     await query('UPDATE orders SET status = $1 WHERE id = $2', [req.body?.status, req.params.id]);
     const { rows } = await query('SELECT * FROM orders WHERE id = $1', [req.params.id]);
     if (rows.length === 0) return res.status(404).json({ message: t('order.not_found', getLocale(req)) });
-    res.json({ ...rows[0], totalAmount: parseFloat(rows[0].total_amount) });
+    const { rows: items } = await query('SELECT * FROM order_items WHERE order_id = $1', [rows[0].id]);
+    res.json(orderToDto(rows[0], items));
   } catch (err) { res.status(500).json({ message: t('order.update_failed', getLocale(req)) }); }
 });
 
@@ -971,29 +1063,36 @@ app.put('/api/admin/orders/:id/status', requireAdmin, async (req, res) => {
     await query('UPDATE orders SET status = $1 WHERE id = $2', [req.body?.status, req.params.id]);
     const { rows } = await query('SELECT * FROM orders WHERE id = $1', [req.params.id]);
     if (rows.length === 0) return res.status(404).json({ message: t('order.not_found', getLocale(req)) });
-    res.json({ ...rows[0], totalAmount: parseFloat(rows[0].total_amount) });
+    const { rows: items } = await query('SELECT * FROM order_items WHERE order_id = $1', [rows[0].id]);
+    res.json(orderToDto(rows[0], items));
   } catch (err) { res.status(500).json({ message: t('order.update_failed', getLocale(req)) }); }
 });
 
 // --- 库存管理 ---
 app.get('/api/admin/inventory/list', requireAdmin, stockListHandler);
 app.get('/api/admin/inventory', requireAdmin, stockListHandler);
+function toInventoryDto(p, locale = 'zh') {
+  return {
+    productId: p.id,
+    name: locale === 'en' ? p.name_en || p.name : p.name,
+    sku: p.sku,
+    stock: p.stock,
+    safeStock: p.safe_stock,
+    sales: p.sales || 0,
+    shopName: locale === 'en' ? p.shop_name_en || p.shop_name || '' : p.shop_name || '',
+    status: p.stock < p.safe_stock ? 'warning' : 'normal',
+  };
+}
+
 function stockListHandler(req, res) {
   (async () => {
     try {
       const locale = getLocale(req);
       const { rows } = await query(
-        `SELECT p.id, p.name, p.name_en, p.sku, p.stock, p.safe_stock, p.status, s.name AS shop_name, s.name_en AS shop_name_en
+        `SELECT p.id, p.name, p.name_en, p.sku, p.stock, p.safe_stock, p.sales, p.status, s.name AS shop_name, s.name_en AS shop_name_en
          FROM products p LEFT JOIN shops s ON p.shop_id = s.id ORDER BY p.id`
       );
-      res.json(rows.map(p => {
-        const item = { ...p, shopName: p.shop_name || '' };
-        if (locale === 'en') {
-          item.name = p.name_en || p.name;
-          item.shopName = p.shop_name_en || p.shop_name || '';
-        }
-        return item;
-      }));
+      res.json(rows.map(p => toInventoryDto(p, locale)));
     } catch (err) { res.status(500).json({ message: t('inventory.load_failed', getLocale(req)) }); }
   })();
 }
@@ -1005,17 +1104,10 @@ function stockWarningHandler(req, res) {
     try {
       const locale = getLocale(req);
       const { rows } = await query(
-        `SELECT p.id, p.name, p.name_en, p.sku, p.stock, p.safe_stock, s.name AS shop_name, s.name_en AS shop_name_en
+        `SELECT p.id, p.name, p.name_en, p.sku, p.stock, p.safe_stock, p.sales, s.name AS shop_name, s.name_en AS shop_name_en
          FROM products p LEFT JOIN shops s ON p.shop_id = s.id WHERE p.stock < p.safe_stock ORDER BY p.stock ASC`
       );
-      res.json(rows.map(p => {
-        const item = { ...p, shopName: p.shop_name || '' };
-        if (locale === 'en') {
-          item.name = p.name_en || p.name;
-          item.shopName = p.shop_name_en || p.shop_name || '';
-        }
-        return item;
-      }));
+      res.json(rows.map(p => toInventoryDto(p, locale)));
     } catch (err) { res.status(500).json({ message: t('inventory.warning_failed', getLocale(req)) }); }
   })();
 }
@@ -1028,17 +1120,11 @@ app.put('/api/admin/inventory/:productId', requireAdmin, async (req, res) => {
     await query('UPDATE products SET stock = $1, safe_stock = COALESCE($2, safe_stock) WHERE id = $3',
       [stock, safeStock, req.params.productId]);
     const { rows } = await query(
-      `SELECT p.id, p.name, p.name_en, p.sku, p.stock, p.safe_stock, s.name AS shop_name, s.name_en AS shop_name_en
+      `SELECT p.id, p.name, p.name_en, p.sku, p.stock, p.safe_stock, p.sales, s.name AS shop_name, s.name_en AS shop_name_en
        FROM products p LEFT JOIN shops s ON p.shop_id = s.id WHERE p.id = $1`, [req.params.productId]
     );
     if (rows.length === 0) return res.status(404).json({ message: t('product.not_found', locale) });
-    const p = rows[0];
-    const item = { ...p, shopName: p.shop_name || '' };
-    if (locale === 'en') {
-      item.name = p.name_en || p.name;
-      item.shopName = p.shop_name_en || p.shop_name || '';
-    }
-    res.json(item);
+    res.json(toInventoryDto(rows[0], locale));
   } catch (err) { res.status(500).json({ message: t('inventory.update_failed', getLocale(req)) }); }
 });
 
