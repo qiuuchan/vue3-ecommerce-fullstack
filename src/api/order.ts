@@ -1,5 +1,11 @@
 import { getData, putData, postData } from '@/api/request';
-import type { OrderRecord, OrderQuery, OrderStatus, CreateOrderPayload, UserOrder } from '@/types/order';
+import type {
+  OrderRecord,
+  OrderQuery,
+  OrderStatus,
+  CreateOrderPayload,
+  UserOrder
+} from '@/types/order';
 
 export type { OrderStatus } from '@/types/order';
 
@@ -16,18 +22,24 @@ export const updateOrderStatusApi = (id: number, status: OrderStatus): Promise<O
 };
 
 // 用户端订单 API
-export const createOrderApi = (payload: CreateOrderPayload): Promise<{ orderId: number; orderNo: string }> => {
-  return postData<{ orderId: number; orderNo: string }>('/api/orders', payload);
+export const createOrderApi = (
+  payload: CreateOrderPayload
+): Promise<{ orderId: number; orderNo: string }> => {
+  return postData<{ orderId: number; orderNo: string }>('/user/orders', payload);
 };
 
-export const fetchUserOrders = (params?: { status?: OrderStatus; page?: number; pageSize?: number }): Promise<UserOrder[]> => {
-  return getData<UserOrder[]>('/api/user/orders', params);
+export const fetchUserOrders = (params?: {
+  status?: OrderStatus;
+  page?: number;
+  pageSize?: number;
+}): Promise<UserOrder[]> => {
+  return getData<UserOrder[]>('/user/orders', params);
 };
 
 export const fetchUserOrderDetail = (id: number): Promise<UserOrder> => {
-  return getData<UserOrder>(`/api/user/orders/${id}`);
+  return getData<UserOrder>(`/user/orders/${id}`);
 };
 
 export const cancelOrderApi = (id: number): Promise<void> => {
-  return putData<void>(`/api/user/orders/${id}/cancel`);
+  return putData<void>(`/user/orders/${id}/cancel`);
 };
