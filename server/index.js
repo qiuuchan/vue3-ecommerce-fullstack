@@ -796,9 +796,35 @@ app.get('/api/admin/dashboard/overview', requireAdmin, dashboardHandler);
 app.get('/api/admin/products', requireAdmin, async (req, res) => {
   try {
     const locale = getLocale(req);
+    const { keyword, categoryId, status, minPrice, maxPrice } = req.query;
+    const conditions = [];
+    const params = [];
+    if (keyword) {
+      params.push(`%${keyword}%`);
+      conditions.push(`(p.name ILIKE $${params.length} OR p.name_en ILIKE $${params.length} OR p.sku ILIKE $${params.length})`);
+    }
+    if (categoryId) {
+      params.push(Number(categoryId));
+      conditions.push(`p.category_id = $${params.length}`);
+    }
+    if (status) {
+      params.push(status);
+      conditions.push(`p.status = $${params.length}`);
+    }
+    if (minPrice) {
+      params.push(Number(minPrice));
+      conditions.push(`p.price >= $${params.length}`);
+    }
+    if (maxPrice) {
+      params.push(Number(maxPrice));
+      conditions.push(`p.price <= $${params.length}`);
+    }
+    const where = conditions.length ? `WHERE ${conditions.join(' AND ')}` : '';
     const { rows } = await query(
       `SELECT p.*, s.name AS shop_name, s.name_en AS shop_name_en, c.name AS category_name, c.name_en AS category_name_en
-       FROM products p LEFT JOIN shops s ON p.shop_id = s.id LEFT JOIN categories c ON p.category_id = c.id ORDER BY p.id`
+       FROM products p LEFT JOIN shops s ON p.shop_id = s.id LEFT JOIN categories c ON p.category_id = c.id
+       ${where} ORDER BY p.id`,
+      params
     );
     res.json(rows.map(p => localizeProduct({
       ...p, price: parseFloat(p.price), shopName: p.shop_name, categoryName: p.category_name,
@@ -935,7 +961,19 @@ app.delete('/api/admin/shops/:id', requireAdmin, async (req, res) => {
 // --- 订单管理 ---
 app.get('/api/admin/orders', requireAdmin, async (req, res) => {
   try {
-    const { rows } = await query('SELECT * FROM orders ORDER BY created_at DESC');
+    const { keyword, status } = req.query;
+    const conditions = [];
+    const params = [];
+    if (keyword) {
+      params.push(`%${keyword}%`);
+      conditions.push(`(order_no ILIKE $${params.length} OR username ILIKE $${params.length})`);
+    }
+    if (status) {
+      params.push(status);
+      conditions.push(`status = $${params.length}`);
+    }
+    const where = conditions.length ? `WHERE ${conditions.join(' AND ')}` : '';
+    const { rows } = await query(`SELECT * FROM orders ${where} ORDER BY created_at DESC`, params);
     const orders = [];
     for (const o of rows) {
       const { rows: items } = await query('SELECT * FROM order_items WHERE order_id = $1', [o.id]);
